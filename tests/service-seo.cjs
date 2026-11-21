@@ -1,0 +1,8 @@
+const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
+const root=path.resolve(__dirname,'..');const servicesRoot=path.join(root,'services');
+const slugs=fs.readdirSync(servicesRoot).filter(name=>fs.statSync(path.join(servicesRoot,name)).isDirectory());
+assert.equal(slugs.length,17,'expected 17 service landing pages');
+for(const slug of slugs){const html=fs.readFileSync(path.join(servicesRoot,slug,'index.html'),'utf8');assert.match(html,/<title>[^<]+(?:Oakland|East Bay)[^<]*\| Ogreena<\/title>/,`${slug}: local title`);assert.match(html,/<meta name="description" content="[^"]{90,170}">/,`${slug}: meta description`);assert.ok(html.includes(`<link rel="canonical" href="https://ogreena.com/services/${slug}/">`),`${slug}: canonical`);assert.ok(html.includes('"@type":"Service"'),`${slug}: Service schema`);assert.ok(html.includes('"@type":"BreadcrumbList"'),`${slug}: breadcrumb schema`);assert.ok(html.includes('tel:+15104729327'),`${slug}: phone`);assert.ok(html.includes('data-service-seo'),`${slug}: related links`);}
+const directory=fs.readFileSync(path.join(servicesRoot,'index.html'),'utf8');for(const slug of slugs)assert.ok(directory.includes(`href="${slug}/"`),`directory links ${slug}`);
+const sitemap=fs.readFileSync(path.join(root,'sitemap.xml'),'utf8');assert.ok(sitemap.includes('<loc>https://ogreena.com/services/</loc>'));for(const slug of slugs)assert.ok(sitemap.includes(`<loc>https://ogreena.com/services/${slug}/</loc>`),`sitemap includes ${slug}`);
+console.log('PASS service SEO: 17 pages, directory, schema, canonicals, sitemap and phone links');

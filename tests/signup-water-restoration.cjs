@@ -20,7 +20,7 @@ assert.match(service,/'water-restoration':/);
 assert.match(service,/Water extraction from accessible affected areas/);
 assert.doesNotMatch(service,/24\/7 emergency response[^,]*available/i);
 assert.match(page,/<link rel="canonical" href="https:\/\/ogreena\.com\/services\/water-restoration\/">/);
-assert.match(page,/<meta name="description" content="Bay Area water restoration estimates/);
+assert.match(page,/<meta name="description" content="Water extraction, structural drying, moisture inspection and water-damage cleanup for East Bay properties/);
 assert.match(read('sitemap.xml'),/https:\/\/ogreena\.com\/services\/water-restoration\//);
 assert.match(read('supabase/migrations/20261118173000_add_water_restoration_service.sql'),/on conflict\(id\) do update/);
 

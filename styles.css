@@ -58,3 +58,9 @@
 @media(min-width:1280px){
   body.presentation-mode .service-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+.related-services{max-width:1400px;margin:18px auto;padding:24px}
+.related-service-links,.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.related-service-links a,.directory-grid a{display:flex;flex-direction:column;gap:5px;padding:15px;border:1px solid var(--line);border-radius:14px;background:var(--green-soft);color:var(--green);text-decoration:none}
+.related-service-links a:hover,.directory-grid a:hover{border-color:var(--gold);box-shadow:0 6px 18px rgba(4,78,58,.08)}
+.directory-grid span{color:var(--muted);font-size:.95rem;line-height:1.4}
+.services-directory{display:grid;gap:18px;padding-bottom:36px}
