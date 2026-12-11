@@ -28,6 +28,10 @@ let ownerMessageChannel = null;
 let ownerDirectoryData = null;
 let customerDirectoryFilter = 'all';
 let requestDirectoryFilter = 'real';
+let leadRows = [];
+let currentUserRole = null;
+let leadOnlyStaff = false;
+let leadCategory = 'incoming';
 const requestedOwnerConversation = new URLSearchParams(location.search).get('conversation');
 const loadedOwnerSections = new Set();
 const OWNER_SESSION_HANDOFF_KEY = 'ogreena-owner-session-handoff';
@@ -57,6 +61,7 @@ async function ensureOwnerSectionLoaded(section) {
     services:loadServices,
     events:loadCommunityEventReview,
     calendar:loadJobCalendar,
+    leads:loadBusinessLeads,
     operations:loadOperations,
     payments:loadPayments,
   };
@@ -78,12 +83,61 @@ async function loadCommunityEventReview(){
 }
 function setOwnerUnreadCount(count) { $('#messageCount').textContent=count; const badge=$('#ownerMessengerUnread'); badge.textContent=count; badge.hidden=count===0; }
 
+function syncLeadCategoryUi(){
+  document.querySelectorAll('[data-lead-category]').forEach(button=>{
+    const active=button.dataset.leadCategory===leadCategory;
+    button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));
+  });
+  $('#incomingCustomerLeads').hidden=leadCategory!=='incoming'||leadOnlyStaff;
+  $('#businessOpportunityPanel').hidden=leadCategory!=='opportunities';
+  $('[data-opportunity-actions]').hidden=leadCategory!=='opportunities';
+}
+function selectLeadCategory(category){
+  leadCategory=category==='opportunities'?'opportunities':'incoming';
+  syncLeadCategoryUi();
+  if(leadCategory==='incoming'&&currentUserRole==='owner')loadIncomingCustomerLeads().catch(error=>setStatus(error.message||'Incoming customer leads could not be loaded',true));
+  if(leadCategory==='opportunities')loadBusinessLeads().catch(error=>setStatus(error.message||'Business opportunities could not be loaded',true));
+}
+document.querySelectorAll('[data-lead-category]').forEach(button=>button.addEventListener('click',()=>selectLeadCategory(button.dataset.leadCategory)));
+function incomingLeadCard(row){
+  const contactLinks=[row.phone?`<a class="small-btn" href="tel:${escapeHtml(row.phone.replace(/[^+\d]/g,''))}">Call ${escapeHtml(row.phone)}</a>`:'',row.email?`<a class="small-btn" href="mailto:${escapeHtml(row.email)}">Email ${escapeHtml(row.email)}</a>`:''].filter(Boolean).join('');
+  const conversationLink=row.conversationId?`<a class="small-btn primary" href="?conversation=${encodeURIComponent(row.conversationId)}#operations:messages">Open Conversation</a>`:'';
+  const requestLink=row.requestId?`<button class="small-btn" type="button" data-incoming-request="${escapeHtml(row.requestId)}">View Service Requests</button>`:'';
+  return `<article class="card business-lead-card incoming-customer-card"><div class="lead-card-head"><div><span class="status-pill paid">Incoming · ${escapeHtml(row.sourceLabel)}</span><h3>${escapeHtml(row.name||'Name not provided')}</h3><p><b>${escapeHtml(row.service||'Service inquiry')}</b>${row.location?` · ${escapeHtml(row.location)}`:''}</p></div><time datetime="${escapeHtml(row.createdAt)}">${escapeHtml(new Date(row.createdAt).toLocaleString())}</time></div>${row.message?`<p class="incoming-message-preview">${escapeHtml(row.message)}</p>`:''}<dl class="lead-details"><div><dt>Received</dt><dd>${escapeHtml(new Date(row.createdAt).toLocaleString())}</dd></div><div><dt>Service</dt><dd>${escapeHtml(row.service||'Not specified')}</dd></div><div><dt>Contact</dt><dd>${escapeHtml(row.phone||row.email||'No contact detail saved')}</dd></div><div><dt>Status</dt><dd>${escapeHtml(row.status||'New')}</dd></div></dl><div class="editor-actions lead-contact-actions">${contactLinks||'<span class="muted">No phone or email was provided.</span>'}${conversationLink}${requestLink}</div></article>`;
+}
+async function loadIncomingCustomerLeads(){
+  if(currentUserRole!=='owner')throw new Error('Incoming customer inquiries are restricted to authorized owners.');
+  const target=$('#incomingCustomerLeadsList');target.innerHTML='<p class="empty-state">Loading incoming customer inquiries…</p>';
+  const [directoryResult,requestsResult,callsResult,conversationsResult,profilesResult,guestsResult]=await Promise.all([
+    loadOwnerDirectory(true),
+    supabase.from('service_requests').select('id,customer_id,customer_name,customer_email,customer_phone,service_slug,summary,details,service_address,preferred_date,status,created_at').order('created_at',{ascending:false}).limit(1000),
+    supabase.from('incoming_customer_phone_calls').select('*').order('received_at',{ascending:false}).limit(500),
+    supabase.from('service_conversations').select('id,customer_id,service_slug,request_id').order('last_message_at',{ascending:false}).limit(1000),
+    supabase.from('profiles').select('id,display_name,phone'),
+    supabase.from('messenger_guest_identities').select('user_id,verified_email,display_name')
+  ]);
+  const directory=requireOk(directoryResult),allRequests=requireOk(requestsResult)||[],calls=requireOk(callsResult)||[],conversations=requireOk(conversationsResult)||[],profiles=requireOk(profilesResult)||[],guests=requireOk(guestsResult)||[];
+  const validation=new Set((directory.requests||[]).filter(row=>row.isValidationTest).map(row=>row.id));
+  const profileMap=Object.fromEntries(profiles.map(row=>[row.id,row])),guestMap=Object.fromEntries(guests.map(row=>[row.user_id,row]));
+  const conversationMap=Object.fromEntries(conversations.map(row=>[row.id,row]));
+  const customerMap=Object.fromEntries((directory.customers||[]).map(row=>[row.id,row]));
+  const requests=allRequests.filter(row=>!validation.has(row.id)).map(row=>({id:`request:${row.id}`,requestId:row.id,name:row.customer_name||customerMap[row.customer_id]?.name||'Name not provided',phone:row.customer_phone||customerMap[row.customer_id]?.phone||'',email:row.customer_email||customerMap[row.customer_id]?.email||'',service:(row.service_slug||'').replaceAll('-',' '),location:row.service_address||'',message:row.details||row.summary||'',status:row.status||'submitted',sourceLabel:'Service request',createdAt:row.created_at}));
+  const messageResult=requireOk(await supabase.from('messages').select('id,conversation_id,sender_id,body,message_type,created_at').not('conversation_id','is',null).in('message_type',['text','email']).order('created_at',{ascending:false}).limit(1000))||[];
+  const messages=messageResult.filter(row=>{const conversation=conversationMap[row.conversation_id];return conversation&&row.sender_id===conversation.customer_id;}).map(row=>{const conversation=conversationMap[row.conversation_id],customer=customerMap[conversation.customer_id],profile=profileMap[conversation.customer_id],guest=guestMap[conversation.customer_id];return{id:`message:${row.id}`,conversationId:conversation.id,requestId:conversation.request_id,name:customer?.name||guest?.display_name||customerDisplayName(profile?.display_name),phone:customer?.phone||profile?.phone||'',email:customer?.email||guest?.verified_email||'',service:conversation.service_slug.replaceAll('-',' '),location:'',message:row.body,status:'New customer message',sourceLabel:row.message_type==='email'?'Internal email':'Messenger',createdAt:row.created_at};});
+  const phoneCalls=calls.map(row=>({id:`call:${row.id}`,name:row.contact_name,phone:row.phone||'',email:row.email||'',service:row.service,location:row.location||'',message:row.notes||'',status:row.status.replaceAll('_',' '),sourceLabel:'Phone call',createdAt:row.received_at}));
+  const rows=[...requests,...messages,...phoneCalls].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+  $('#incomingLeadCount').textContent=String(rows.length);$('#incomingLeadMetrics').innerHTML=[['Total incoming',rows.length],['Service requests',requests.length],['Messenger/email',messages.length],['Phone calls',phoneCalls.length]].map(([label,value])=>`<article class="card lead-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`).join('');
+  target.innerHTML=rows.map(incomingLeadCard).join('')||'<p class="empty-state">No incoming customer inquiries have been recorded.</p>';
+  target.querySelectorAll('[data-incoming-request]').forEach(button=>button.addEventListener('click',()=>{location.hash='#operations:requests';openOperationView('requests');}));
+}
+
 document.querySelector('#signOut').addEventListener('click', async () => { await supabase.auth.signOut(); location.href = '../auth/?mode=signin'; });
 document.querySelectorAll('[data-owner-tab]').forEach(button => button.addEventListener('click', () => {
   document.querySelectorAll('[data-owner-tab]').forEach(item => item.classList.toggle('active', item === button));
   $('[data-owner-messenger]').classList.remove('active');
   document.querySelectorAll('.owner-panel').forEach(panel => panel.classList.toggle('active', panel.id === `owner-${button.dataset.ownerTab}`));
   if (location.hash.startsWith('#operations:')) history.replaceState(null, '', `${location.pathname}${location.search}`);
+  if(button.dataset.ownerTab==='leads'&&location.hash!=='#leads')history.replaceState(null,'',`${location.pathname}${location.search}#leads`);
   ensureOwnerSectionLoaded(button.dataset.ownerTab).catch(error=>setStatus(error.message||'Dashboard section failed to load',true));
 }));
 document.querySelectorAll('[data-operation]').forEach(button => button.addEventListener('click', () => {
@@ -119,6 +173,11 @@ function openOwnerMessenger({ updateHash = true, load = true } = {}) {
 $('[data-owner-messenger]').addEventListener('click', () => openOwnerMessenger());
 
 function applyOwnerRoute() {
+  if(location.hash==='#leads'){
+    document.querySelectorAll('[data-owner-tab]').forEach(button=>button.classList.toggle('active',button.dataset.ownerTab==='leads'));
+    document.querySelectorAll('.owner-panel').forEach(panel=>panel.classList.toggle('active',panel.id==='owner-leads'));
+    return;
+  }
   if (location.hash === '#operations:messages') { openOwnerMessenger({ updateHash:false, load:false }); return; }
   if (location.hash !== '#operations:requests') return;
   document.querySelectorAll('[data-owner-tab]').forEach(button=>button.classList.toggle('active',button.dataset.ownerTab==='operations'));
@@ -132,6 +191,133 @@ let calendarView='month';
 let calendarCursor=new Date();
 let calendarData={appointments:[],requests:[],items:[],profiles:[],employees:[]};
 let calendarAutoRefreshTimer=null;
+const LEAD_STATUSES=['new','contacted','awaiting_response','walkthrough_scheduled','estimate_sent','job_won','job_lost','payment_received'];
+const LEAD_STATUS_LABELS={new:'New',contacted:'Contacted',awaiting_response:'Awaiting Response',walkthrough_scheduled:'Walkthrough Scheduled',estimate_sent:'Estimate Sent',job_won:'Job Won',job_lost:'Job Lost',payment_received:'Payment Received'};
+const todayLocal=()=>new Date().toLocaleDateString('en-CA');
+const formatLeadDate=value=>value?new Date(`${value}T12:00:00`).toLocaleDateString():'—';
+function safeListingUrl(value){try{const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password)return null;url.hash='';return url.toString();}catch{return null;}}
+function parseLeadCsv(text){
+  const rows=[];let row=[],cell='',quoted=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];if(quoted){if(ch==='"'&&text[i+1]==='"'){cell+='"';i++;}else if(ch==='"')quoted=false;else cell+=ch;}else if(ch==='"')quoted=true;else if(ch===','){row.push(cell);cell='';}else if(ch==='\n'){row.push(cell);rows.push(row);row=[];cell='';}else if(ch!=='\r')cell+=ch;}
+  if(cell.length||row.length){row.push(cell);rows.push(row);}if(rows.length<2)return[];
+  const headers=rows.shift().map(value=>value.trim().toLowerCase());
+  return rows.filter(values=>values.some(value=>value.trim())).map(values=>Object.fromEntries(headers.map((header,index)=>[header,(values[index]||'').trim()])));
+}
+function leadCsvRecord(row){
+  const note=row.notes||'';const urlCandidate=(row['direct listing link']||row['original website and listing link']||row['original url']||row.url||note.match(/https?:\/\/[^\s<>\"']+/i)?.[0]||'').replace(/[),.;]+$/,'');
+  const original_url=safeListingUrl(urlCandidate);if(!original_url)return null;
+  const lead_type=(row['residential/commercial']||row['lead type']||'').toLowerCase().startsWith('commercial')?'commercial':'residential';
+  const amountText=(row['job value']||'').replace(/[^\d.]/g,'');const amount=Number(amountText);const cents=amountText&&Number.isFinite(amount)&&amount>=0?Math.round(amount*100):null;
+  const quoteText=String(row.quote||'').match(/[\d,]+(?:\.\d{1,2})?/g)?.join('').replace(/,/g,'')||'';const quoteAmount=Number(quoteText);const quoteCents=quoteText&&Number.isFinite(quoteAmount)&&quoteAmount>=0?Math.round(quoteAmount*100):null;
+  const paid=/^(yes|true|paid)$/i.test(row.paid||'');const contacted=/^(yes|true)$/i.test(row.contacted||'');
+  const cadence=note.match(/twice monthly|every two weeks|biweekly|monthly/i)?.[0]||note.match(/recurring/i)?.[0]||'';const frequency=row.frequency||cadence;
+  const walkthrough=String(row['walkthrough/estimate']||'').toLowerCase(),quote=String(row.quote||'').trim(),outcome=String(row['won/lost']||'').trim().toLowerCase();
+  const quoteActuallySent=quoteCents!==null||/^(yes|sent|estimate sent|quote sent)$/i.test(quote);
+  let status='new';if(contacted)status='contacted';if(String(row.response||'').trim())status='awaiting_response';if(walkthrough.includes('scheduled'))status='walkthrough_scheduled';if(quoteActuallySent)status='estimate_sent';if(outcome==='won')status='job_won';if(outcome==='lost')status='job_lost';if(paid)status='payment_received';
+  const availabilityText=String(row['availability status']||'').toLowerCase();const explicitVerification=String(row['verification status']||'').toLowerCase();const inferredVerification=/^(verified|unverified|expired|paid_access)$/.test(explicitVerification)?explicitVerification:/expired|deadline passed|not actionable/.test(availabilityText)?'expired':/verified\s+(on|dec)|verified$/.test(availabilityText)?'verified':'unverified';const verificationStatus=inferredVerification;const accessRequirement=['free','paid','unknown'].includes(String(row['access requirement']||'').toLowerCase())?String(row['access requirement']).toLowerCase():'unknown';
+  const opportunityTypes=['service_request','vendor_registration','public_solicitation','discussion','employment','unverified'];const opportunityType=opportunityTypes.includes(String(row['opportunity type']||'').toLowerCase())?String(row['opportunity type']).toLowerCase():'service_request';
+  const verified=value=>/^(yes|true|verified)$/i.test(String(value||''));
+  return {source:row.source||'Imported lead tracker',lead_type,opportunity_type:opportunityType,customer_name:row['customer or company name']||row.customer||row.company||'',service:row['service requested']||row.service||'Service not specified',location:row.location||row.city||'Not specified',phone:String(row['phone number']||row.phone||'').trim()||null,email:String(row['email address']||row.email||'').trim().toLowerCase()||null,phone_verified:verified(row['phone verified']),email_verified:verified(row['email verified']),business_name_verified:verified(row['business name verified']),original_url,contact_method:row['contact method']||'',posted_at:/^\d{4}-\d{2}-\d{2}$/.test(row['date posted']||'')?row['date posted']:null,availability_status:row['availability status']||'Unverified',last_verified_at:/^\d{4}-\d{2}-\d{2}$/.test(row['last verified date']||'')?row['last verified date']:null,discovered_at:row['date found']||todayLocal(),deadline:row['application deadline']||row.deadline||null,frequency:frequency||row.frequency||'',status,response:row.response||'',notes:note,quote_cents:quoteCents,job_value_cents:['job_won','payment_received'].includes(status)?cents:null,won_amount_cents:['job_won','payment_received'].includes(status)?cents:null,amount_paid_cents:paid?cents||0:0,verification_status:verificationStatus,access_requirement:accessRequirement};
+}
+function qualificationForLead(row,today=todayLocal()){
+  const name=String(row.customer_name||'').trim();
+  if(!name||/^(reddit|care\.com|craigslist|nextdoor|unknown|unidentified|household poster|poster|requester|multiple commenters)/i.test(name))return{qualified:false,reason:'No verified business or customer name'};
+  if(!row.business_name_verified)return{qualified:false,reason:'Business/name identity has not been verified'};
+  if(!row.phone||!row.phone_verified)return{qualified:false,reason:'Verified public business phone is missing'};
+  if(!row.email||!row.email_verified)return{qualified:false,reason:'Verified public business email is missing'};
+  if(!['service_request','vendor_registration','public_solicitation'].includes(row.opportunity_type))return{qualified:false,reason:'Not a direct service request or active business opportunity'};
+  if(row.verification_status!=='verified')return{qualified:false,reason:'Opportunity availability is not verified'};
+  if(!row.last_verified_at)return{qualified:false,reason:'No recent verification date'};
+  const verificationAge=(Date.parse(today)-Date.parse(row.last_verified_at))/86400000;
+  if(!Number.isFinite(verificationAge)||verificationAge<0||verificationAge>7)return{qualified:false,reason:'Last verification is older than 7 days'};
+  if(row.deadline&&row.deadline<today)return{qualified:false,reason:'Application deadline has passed'};
+  if(/expired|stale|unconfirmed|not actionable|closed|deadline passed/i.test(String(row.availability_status||'')))return{qualified:false,reason:'Listing is stale, expired, or not confirmed open'};
+  if(!/(clean|janitorial|carpet|upholstery|floor|turnover|maintenance|landscap|water restoration|water damage|window|handyman|pressure wash|electri)/i.test(String(row.service||'')))return{qualified:false,reason:'Service is outside Ogreena’s tracked categories'};
+  return{qualified:true,reason:'Verified name, public phone, public email, and active opportunity'};
+}
+function qualifiedLeadGroups(rows,today=todayLocal()){
+  const qualified=[],incomplete=[],seen=new Set();
+  for(const row of rows){
+    const assessment=qualificationForLead(row,today);
+    if(!assessment.qualified){incomplete.push({row,reason:assessment.reason});continue;}
+    const name=String(row.customer_name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const phone=String(row.phone||'').replace(/\D/g,'');const email=String(row.email||'').trim().toLowerCase();
+    const keys=[name&&`name:${name}`,phone&&`phone:${phone}`,email&&`email:${email}`].filter(Boolean);
+    if(keys.some(key=>seen.has(key))){incomplete.push({row,reason:'Duplicate qualified business; counted once'});continue;}
+    keys.forEach(key=>seen.add(key));qualified.push(row);
+  }
+  return{qualified,incomplete};
+}
+function leadCard(row,activity,employees,isOwner,qualification){
+  const phone=row.phone_verified&&row.phone?`<a class="small-btn" href="tel:${escapeHtml(row.phone.replace(/[^+\d]/g,''))}">Call ${escapeHtml(row.phone)}</a>`:'';
+  const email=row.email_verified&&row.email?`<a class="small-btn" href="mailto:${escapeHtml(row.email)}">Email ${escapeHtml(row.email)}</a>`:'';
+  const copyPhone=row.phone?`<button class="small-btn" type="button" data-copy-lead-contact="phone" data-copy-value="${escapeHtml(row.phone)}">Copy Phone Number${row.phone_verified?'':' · verify first'}</button>`:'';
+  const copyEmail=row.email?`<button class="small-btn" type="button" data-copy-lead-contact="email" data-copy-value="${escapeHtml(row.email)}">Copy Email${row.email_verified?'':' · verify first'}</button>`:'';
+  const deadlinePassed=Boolean(row.deadline&&row.deadline<todayLocal());
+  const availability=String(row.availability_status||'').toLowerCase(),needsRecheck=/stale|recheck|unconfirmed|not actionable/.test(availability),expired=row.verification_status==='expired'||deadlinePassed||/expired/.test(availability);
+  const reviewBadge=expired?'<span class="status-pill failed">Expired — do not pursue</span>':needsRecheck||row.verification_status==='unverified'?'<span class="status-pill pending">Needs verification</span>':'';
+  const assignedOptions=`<option value="">Unassigned</option>${employees.map(person=>`<option value="${person.user_id}" ${person.user_id===row.assigned_employee_id?'selected':''}>${escapeHtml(person.display_name||'Ogreena staff')}</option>`).join('')}`;
+  return `<article class="card business-lead-card" data-lead-card="${row.id}"><div class="lead-card-head"><div><span class="status-pill ${escapeHtml(row.status)}">${escapeHtml(LEAD_STATUS_LABELS[row.status]||row.status)}</span><span class="status-pill ${row.verification_status==='verified'?'paid':'pending'}">${escapeHtml(row.verification_status||'unverified')}</span>${reviewBadge}<h3>${escapeHtml(row.customer_name||'Name not provided')}</h3><p><b>${escapeHtml(row.service)}</b> · ${escapeHtml(row.location)}</p><small class="muted">Qualification: ${escapeHtml(qualification?.reason||'Not assessed')}</small><br><small class="muted">Source: ${escapeHtml(row.source||'Not recorded')}</small></div><a class="small-btn" href="${escapeHtml(row.original_url)}" target="_blank" rel="noopener noreferrer">View Lead</a></div>
+  <dl class="lead-details"><div><dt>Lead type</dt><dd>${row.lead_type==='commercial'?'Commercial':'Residential'} · ${escapeHtml(row.opportunity_type||'service_request').replaceAll('_',' ')}</dd></div><div><dt>Found</dt><dd>${formatLeadDate(row.discovered_at)}</dd></div><div><dt>Date posted</dt><dd>${formatLeadDate(row.posted_at)}</dd></div><div><dt>Availability</dt><dd>${escapeHtml(row.availability_status||'Unverified')}</dd></div><div><dt>Last verified</dt><dd>${formatLeadDate(row.last_verified_at)}</dd></div><div><dt>Deadline</dt><dd>${formatLeadDate(row.deadline)}</dd></div><div><dt>Frequency</dt><dd>${escapeHtml(row.frequency||'Not specified')}</dd></div><div><dt>Access</dt><dd>${escapeHtml(row.access_requirement||'unknown')}</dd></div><div><dt>Follow-up</dt><dd>${formatLeadDate(row.follow_up_at)}</dd></div>${row.quote_cents!==null?`<div><dt>Estimate</dt><dd>${money(row.quote_cents)}</dd></div>`:''}${row.job_value_cents!==null?`<div><dt>Job value</dt><dd>${money(row.job_value_cents)}</dd></div>`:''}${row.won_amount_cents!==null?`<div><dt>Won value</dt><dd>${money(row.won_amount_cents)}</dd></div>`:''}${row.amount_paid_cents?`<div><dt>Confirmed paid</dt><dd>${money(row.amount_paid_cents)}</dd></div>`:''}</dl>
+  ${row.response?`<p><strong>Response:</strong> ${escapeHtml(row.response)}</p>`:''}<div class="editor-actions lead-contact-actions">${phone}${email}${copyPhone}${copyEmail}<span>${row.phone?`Public phone: ${escapeHtml(row.phone)}${row.phone_verified?' · verified':' · unverified'}`:'No public phone listed'}</span><span>${row.email?`Public email: ${escapeHtml(row.email)}${row.email_verified?' · verified':' · unverified'}`:'No public email listed'}</span><div><strong>Contact method:</strong> ${escapeHtml(row.contact_method||'Use original listing')}</div><button class="small-btn primary" type="button" data-lead-contacted="${row.id}">Mark as Contacted</button></div>
+  <details class="lead-edit-details"><summary>Update lead, follow-up, and notes</summary><form class="lead-edit-form"><label>Status<select name="status">${LEAD_STATUSES.map(status=>`<option value="${status}" ${row.status===status?'selected':''}>${LEAD_STATUS_LABELS[status]}</option>`).join('')}</select></label><label>Assigned employee<select name="assigned_employee_id">${assignedOptions}</select></label><label>Follow-up date<input name="follow_up_at" type="date" value="${escapeHtml(row.follow_up_at||'')}"></label><label class="lead-notes-label">Response or outcome<textarea name="response" rows="2" maxlength="2000">${escapeHtml(row.response||'')}</textarea></label><label>Phone number<input name="phone" type="tel" maxlength="40" value="${escapeHtml(row.phone||'')}"></label><label>Email address<input name="email" type="email" maxlength="320" value="${escapeHtml(row.email||'')}"></label><label>Direct listing link<input name="original_url" type="url" value="${escapeHtml(row.original_url||'')}"></label><label>Contact method<input name="contact_method" maxlength="1000" value="${escapeHtml(row.contact_method||'')}"></label><label>Opportunity type<select name="opportunity_type">${[['service_request','Service request'],['vendor_registration','Vendor registration'],['public_solicitation','Public solicitation'],['discussion','General discussion'],['employment','Employment listing'],['unverified','Unverified listing']].map(([value,label])=>`<option value="${value}" ${row.opportunity_type===value?'selected':''}>${label}</option>`).join('')}</select></label><label>Date posted<input name="posted_at" type="date" value="${escapeHtml(row.posted_at||'')}"></label><label>Availability status<input name="availability_status" maxlength="240" value="${escapeHtml(row.availability_status||'')}"></label><label>Last verified date<input name="last_verified_at" type="date" value="${escapeHtml(row.last_verified_at||'')}"></label><label>Application deadline<input name="deadline" type="date" value="${escapeHtml(row.deadline||'')}"></label><label>Verification<select name="verification_status"><option value="unverified" ${row.verification_status==='unverified'?'selected':''}>Unverified</option><option value="verified" ${row.verification_status==='verified'?'selected':''}>Verified</option><option value="expired" ${row.verification_status==='expired'?'selected':''}>Expired listing</option><option value="paid_access" ${row.verification_status==='paid_access'?'selected':''}>Paid access required</option></select></label><label>Access requirement<select name="access_requirement"><option value="unknown" ${row.access_requirement==='unknown'?'selected':''}>Unknown</option><option value="free" ${row.access_requirement==='free'?'selected':''}>Free</option><option value="paid" ${row.access_requirement==='paid'?'selected':''}>Paid</option></select></label><label>Estimate sent ($)<input name="quote_dollars" type="number" min="0" step="0.01" value="${row.quote_cents===null?'':(row.quote_cents/100).toFixed(2)}"></label><label>Job value ($)<input name="job_value_dollars" type="number" min="0" step="0.01" value="${row.job_value_cents===null?'':(row.job_value_cents/100).toFixed(2)}"></label><label>Job won value ($)<input name="won_dollars" type="number" min="0" step="0.01" value="${row.won_amount_cents===null?'':(row.won_amount_cents/100).toFixed(2)}"></label><label>Confirmed paid ($)<input name="paid_dollars" type="number" min="0" step="0.01" value="${(row.amount_paid_cents/100).toFixed(2)}"></label><label class="lead-notes-label">Notes<textarea name="notes" rows="3" maxlength="4000">${escapeHtml(row.notes||'')}</textarea></label><label>Contact history entry<textarea name="activity_note" rows="2" maxlength="1000" placeholder="Record a call, email, response, or follow-up"></textarea></label><div class="editor-actions"><button class="small-btn" type="submit">Save Updates</button><button class="small-btn" type="button" data-schedule-followup="${row.id}">Schedule Follow-Up</button><button class="small-btn" type="button" data-add-lead-note="${row.id}">Add Note to History</button></div></form></details>
+  <details class="lead-history"><summary>Contact history (${activity.length})</summary><ol>${activity.map(event=>`<li><time>${escapeHtml(new Date(event.created_at).toLocaleString())}</time> · ${escapeHtml(event.event_type.replaceAll('_',' '))}${event.summary?`: ${escapeHtml(event.summary)}`:''}</li>`).join('')||'<li>No activity recorded yet.</li>'}</ol></details>
+  ${isOwner?`<label class="lead-verify"><input type="checkbox" data-lead-phone-verified="${row.id}" ${row.phone_verified?'checked':''} ${row.phone?'':'disabled'}> Confirm phone was verified</label><label class="lead-verify"><input type="checkbox" data-lead-email-verified="${row.id}" ${row.email_verified?'checked':''} ${row.email?'':'disabled'}> Confirm email was verified</label>`:''}
+  </article>`;
+}
+async function loadBusinessLeads(){
+  const list=$('#businessLeadsList');list.innerHTML='<p class="empty-state">Loading private leads…</p>';
+  const [leadsResult,activityResult,employeesResult,ownerResult,runsResult]=await Promise.all([
+    supabase.from('business_leads').select('*').order('discovered_at',{ascending:false}).order('created_at',{ascending:false}),
+    supabase.from('business_lead_activity').select('*').order('created_at',{ascending:false}).limit(500),
+    supabase.from('user_roles').select('user_id').eq('role','employee'),
+    supabase.rpc('is_ogreena_owner'),
+    supabase.from('business_lead_sync_runs').select('created_at,source,inserted_count,duplicate_count,error_count,last_error,status').order('created_at',{ascending:false}).limit(1)
+  ]);
+  leadRows=requireOk(leadsResult)||[];const activity=requireOk(activityResult)||[],employeeIds=requireOk(employeesResult)||[],isOwner=Boolean(requireOk(ownerResult));
+  const profiles=employeeIds.length?requireOk(await supabase.from('profiles').select('id,display_name').in('id',employeeIds.map(row=>row.user_id)))||[]:[];const profileMap=Object.fromEntries(profiles.map(person=>[person.id,person.display_name]));const employees=employeeIds.map(person=>({user_id:person.user_id,display_name:profileMap[person.user_id]}));
+  const grouped=activity.reduce((map,event)=>{(map[event.lead_id]||=[]).push(event);return map;},{});
+  const today=todayLocal(),soon=new Date();soon.setDate(soon.getDate()+7);const soonDay=soon.toLocaleDateString('en-CA');
+  const {qualified,incomplete}=qualifiedLeadGroups(leadRows,today);const count=(predicate)=>qualified.filter(predicate).length;
+  const stats=[['Qualified business leads',qualified.length],['New qualified today',count(row=>row.discovered_at===today&&row.status==='new')],['Incomplete / excluded listings',incomplete.length],['Contacted qualified',count(row=>row.status!=='new')],['Upcoming qualified follow-ups',count(row=>row.follow_up_at&&row.follow_up_at>=today&&row.follow_up_at<=soonDay)],['Estimates actually sent',count(row=>row.status==='estimate_sent')],['Jobs won',count(row=>['job_won','payment_received'].includes(row.status))],['Confirmed revenue',money(qualified.filter(row=>row.status==='payment_received').reduce((sum,row)=>sum+Number(row.amount_paid_cents||0),0))]];
+  $('#leadMetrics').innerHTML=stats.map(([label,value])=>`<article class="card lead-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`).join('');
+  $('#businessOpportunityCount').textContent=String(qualified.length);
+  const lastRun=requireOk(runsResult)?.[0];$('#leadSyncStatus').textContent=lastRun?`Last lead update: ${new Date(lastRun.created_at).toLocaleString()} · ${lastRun.source} · ${lastRun.inserted_count} added · ${lastRun.duplicate_count} existing leads refreshed or duplicates ignored · ${lastRun.error_count} errors${lastRun.last_error?` · ${lastRun.last_error}`:''}${lastRun.status==='error'?' · Sync failed':''}`:'No lead import has run yet. Daily source discovery is not connected.';
+  if(isOwner)await loadLeadStaffAccess();
+  const filterForm=$('[data-lead-filters]'),filters=new FormData(filterForm),query=String(filters.get('search')||'').toLowerCase(),type=filters.get('type'),status=filters.get('status'),followup=filters.get('followup');
+  const matches=row=>{const haystack=[row.customer_name,row.service,row.location,row.source].join(' ').toLowerCase();if(query&&!haystack.includes(query))return false;if(type&&row.lead_type!==type)return false;if(status&&row.status!==status)return false;if(followup==='upcoming'&&!(row.follow_up_at>=today&&row.follow_up_at<=soonDay))return false;if(followup==='overdue'&&!(row.follow_up_at&&row.follow_up_at<today&&!['job_won','job_lost','payment_received'].includes(row.status)))return false;return true;};
+  const order=(a,b)=>(a.status==='new'?0:1)-(b.status==='new'?0:1)||String(b.discovered_at||'').localeCompare(String(a.discovered_at||''))||String(b.created_at||'').localeCompare(String(a.created_at||''));
+  const qualifiedRows=qualified.filter(matches).sort(order),incompleteRows=incomplete.filter(entry=>matches(entry.row)).sort((a,b)=>order(a.row,b.row));
+  const cards=items=>items.map(entry=>{const row=entry.row||entry;return leadCard(row,(grouped[row.id]||[]).slice(0,10).reverse(),employees,isOwner,entry.row?entry:null);}).join('');
+  list.innerHTML=`<section aria-labelledby="qualifiedLeadsHeading"><h3 id="qualifiedLeadsHeading">Qualified business leads (${qualified.length})</h3><p class="muted">Counted only when a verified name, verified public phone, verified public email, and current eligible opportunity are all present. Duplicates count once.</p>${cards(qualifiedRows)||'<p class="empty-state">No qualified business leads match these filters.</p>'}</section><details class="incomplete-leads"><summary>Incomplete / excluded opportunities (${incomplete.length})</summary><p class="muted">Retained for reference but excluded from qualified totals.</p>${cards(incompleteRows)||'<p class="empty-state">No incomplete opportunities match these filters.</p>'}</details>`;
+  bindLeadCardActions(list);
+  if(isOwner&&leadCategory==='incoming')await loadIncomingCustomerLeads();
+}
+async function loadLeadStaffAccess(){
+  const card=$('[data-lead-staff-access]');card.hidden=false;const target=$('#leadStaffList');target.innerHTML='<p class="muted">Loading employee access…</p>';
+  const [rolesResult,profilesResult,accessResult]=await Promise.all([supabase.from('user_roles').select('user_id').eq('role','employee'),supabase.from('profiles').select('id,display_name'),supabase.from('business_lead_staff_access').select('employee_id,active')]);
+  const roles=requireOk(rolesResult)||[],profiles=Object.fromEntries((requireOk(profilesResult)||[]).map(row=>[row.id,row.display_name])),access=Object.fromEntries((requireOk(accessResult)||[]).map(row=>[row.employee_id,row.active]));
+  target.innerHTML=table(['Employee','Lead access'],roles.map(role=>`<tr><td>${escapeHtml(profiles[role.user_id]||'Ogreena worker')}</td><td><label><input type="checkbox" data-lead-staff="${role.user_id}" ${access[role.user_id]?'checked':''}> Authorized for Leads</label></td></tr>`));
+  target.querySelectorAll('[data-lead-staff]').forEach(input=>input.addEventListener('change',()=>run('Updating private leads access',async()=>{requireOk(await supabase.rpc('set_business_lead_staff_access',{target_employee_id:input.dataset.leadStaff,allow_access:input.checked}));setStatus('Lead access updated');})));
+}
+function bindLeadCardActions(root){
+  root.querySelectorAll('[data-copy-lead-contact]').forEach(button=>button.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(button.dataset.copyValue);setStatus(`${button.dataset.copyLeadContact==='phone'?'Phone number':'Email address'} copied`);}catch{setStatus('Copy failed. Select and copy the contact details shown on the lead.',true);}}));
+  root.querySelectorAll('[data-lead-contacted]').forEach(button=>button.addEventListener('click',()=>run('Recording prospect contact',async()=>{const id=button.dataset.leadContacted;requireOk(await supabase.from('business_leads').update({status:'contacted',updated_at:new Date().toISOString()}).eq('id',id));requireOk(await supabase.from('business_lead_activity').insert({lead_id:id,event_type:'contacted',summary:'Marked as contacted by staff'}));await loadBusinessLeads();})));
+  root.querySelectorAll('[data-lead-phone-verified],[data-lead-email-verified]').forEach(input=>input.addEventListener('change',()=>run('Updating contact verification',async()=>{const changes=input.dataset.leadPhoneVerified?{phone_verified:input.checked}:{email_verified:input.checked};requireOk(await supabase.from('business_leads').update({...changes,updated_at:new Date().toISOString()}).eq('id',input.dataset.leadPhoneVerified||input.dataset.leadEmailVerified));await loadBusinessLeads();})));
+  root.querySelectorAll('.lead-edit-form').forEach(form=>form.addEventListener('submit',event=>{event.preventDefault();const id=form.closest('[data-lead-card]').dataset.leadCard;run('Saving lead updates',async()=>{const values=new FormData(form),dollars=(key)=>{const value=values.get(key);return value===''?null:Math.round(Number(value)*100);},summary=String(values.get('activity_note')||'').trim(),prior=leadRows.find(row=>row.id===id),followup=values.get('follow_up_at')||null;const changes={status:values.get('status'),assigned_employee_id:values.get('assigned_employee_id')||null,follow_up_at:followup,response:String(values.get('response')||'').trim(),verification_status:values.get('verification_status'),access_requirement:values.get('access_requirement'),phone:String(values.get('phone')||'').trim()||null,email:String(values.get('email')||'').trim().toLowerCase()||null,original_url:safeListingUrl(values.get('original_url'))||prior.original_url,contact_method:String(values.get('contact_method')||'').trim(),opportunity_type:values.get('opportunity_type'),posted_at:values.get('posted_at')||null,availability_status:String(values.get('availability_status')||'').trim(),last_verified_at:values.get('last_verified_at')||null,deadline:values.get('deadline')||null,quote_cents:dollars('quote_dollars'),job_value_cents:dollars('job_value_dollars'),won_amount_cents:dollars('won_dollars'),amount_paid_cents:dollars('paid_dollars')||0,notes:String(values.get('notes')||'').trim(),updated_at:new Date().toISOString()};requireOk(await supabase.from('business_leads').update(changes).eq('id',id));if(summary)requireOk(await supabase.from('business_lead_activity').insert({lead_id:id,event_type:'note',summary}));if(followup&&followup!==prior?.follow_up_at)requireOk(await supabase.from('business_lead_activity').insert({lead_id:id,event_type:'follow_up_scheduled',summary:`Follow-up scheduled for ${followup}`}));await loadBusinessLeads();});}));
+  root.querySelectorAll('[data-schedule-followup]').forEach(button=>button.addEventListener('click',()=>{const form=button.closest('form'),input=form.elements.follow_up_at;if(!input.value){input.focus();setStatus('Choose a follow-up date first',true);return;}form.requestSubmit();}));
+  root.querySelectorAll('[data-add-lead-note]').forEach(button=>button.addEventListener('click',()=>{const form=button.closest('form'),input=form.elements.activity_note;if(!input.value.trim()){input.focus();setStatus('Enter a contact-history note first',true);return;}form.requestSubmit();}));
+}
+document.querySelector('[data-lead-filters]').addEventListener('input',()=>loadBusinessLeads().catch(error=>setStatus(error.message,true)));
+document.querySelector('[data-import-leads]').addEventListener('click',()=>document.querySelector('[data-lead-csv]').click());
+document.querySelector('[data-lead-csv]').addEventListener('change',event=>{const file=event.target.files?.[0];if(!file)return;run('Importing lead tracker',async()=>{let logged=false;try{if(file.size>2*1024*1024)throw new Error('Lead CSV must be 2 MB or smaller');const parsed=parseLeadCsv(await file.text()),records=parsed.map(leadCsvRecord).filter(Boolean),skipped=parsed.length-records.length;if(!records.length)throw new Error('No CSV rows with valid HTTPS original listing links were found');const unique=new Map(records.map(row=>[row.original_url.toLowerCase(),row]));const deduped=[...unique.values()];const existing=requireOk(await supabase.from('business_leads').select('id,original_url').in('original_url',deduped.map(row=>row.original_url)))||[];const existingMap=Object.fromEntries(existing.map(row=>[row.original_url.toLowerCase(),row]));const existingRows=deduped.filter(row=>existingMap[row.original_url.toLowerCase()]);const refreshFields=['customer_name','service','location','phone','email','phone_verified','email_verified','business_name_verified','contact_method','opportunity_type','posted_at','availability_status','last_verified_at','deadline'];await Promise.all(existingRows.map(row=>{const changes={};for(const key of refreshFields){if(row[key]!==null&&row[key]!==undefined&&row[key]!=='')changes[key]=row[key];}if(!Object.keys(changes).length)return Promise.resolve();return supabase.from('business_leads').update({...changes,updated_at:new Date().toISOString()}).eq('id',existingMap[row.original_url.toLowerCase()].id).then(requireOk);}));const newRows=deduped.filter(row=>!existingMap[row.original_url.toLowerCase()]);const upsertResult=requireOk(await supabase.from('business_leads').upsert(newRows,{onConflict:'source_key',ignoreDuplicates:true}).select('id'))||[];const insertedCount=upsertResult.length,duplicateCount=records.length-insertedCount;requireOk(await supabase.from('business_lead_sync_runs').insert({source:file.name,inserted_count:insertedCount,duplicate_count:duplicateCount,error_count:skipped,status:skipped?'partial':'complete',last_error:skipped?skipped+' rows skipped because listing URLs were missing or invalid':null}));logged=true;event.target.value='';await loadBusinessLeads();}catch(error){if(!logged){try{await supabase.from('business_lead_sync_runs').insert({source:file.name,inserted_count:0,duplicate_count:0,error_count:1,status:'error',last_error:String(error.message||error).slice(0,1000)});}catch{}}throw error;}});});
+document.querySelector('[data-new-lead]').addEventListener('click',()=>{const dialog=$('[data-lead-dialog]'),form=$('[data-lead-form]');form.reset();form.elements.discovered_at.value=todayLocal();dialog.showModal();});
+document.querySelector('[data-close-lead-dialog]').addEventListener('click',()=> $('[data-lead-dialog]').close());
+document.querySelector('[data-log-incoming-call]').addEventListener('click',()=>{const form=$('[data-incoming-call-form]');form.reset();$('[data-incoming-call-dialog]').showModal();});
+document.querySelector('[data-close-incoming-call]').addEventListener('click',()=> $('[data-incoming-call-dialog]').close());
+document.querySelector('[data-incoming-call-form]').addEventListener('submit',event=>{event.preventDefault();run('Saving incoming phone inquiry',async()=>{if(currentUserRole!=='owner')throw new Error('Only an authorized owner can log incoming phone inquiries.');const form=event.currentTarget,values=new FormData(form),phone=String(values.get('phone')||'').trim(),email=String(values.get('email')||'').trim().toLowerCase();if(!phone&&!email)throw new Error('Enter a phone number or email provided by the caller.');requireOk(await supabase.from('incoming_customer_phone_calls').insert({contact_name:String(values.get('contact_name')||'').trim()||'Name not provided',phone:phone||null,email:email||null,service:String(values.get('service')||'').trim(),location:String(values.get('location')||'').trim(),notes:String(values.get('notes')||'').trim(),follow_up_at:values.get('follow_up_at')||null,created_by:currentUserId}));$('[data-incoming-call-dialog]').close();await loadIncomingCustomerLeads();});});
+document.querySelector('[data-lead-form]').addEventListener('submit',event=>{event.preventDefault();run('Saving business lead',async()=>{const values=new FormData(event.currentTarget),original_url=safeListingUrl(values.get('original_url'));if(!original_url)throw new Error('Use a valid HTTPS listing URL');const row={customer_name:String(values.get('customer_name')||'').trim(),lead_type:values.get('lead_type'),opportunity_type:values.get('opportunity_type'),service:String(values.get('service')||'').trim(),location:String(values.get('location')||'').trim(),phone:String(values.get('phone')||'').trim()||null,email:String(values.get('email')||'').trim().toLowerCase()||null,original_url,contact_method:String(values.get('contact_method')||'').trim(),posted_at:values.get('posted_at')||null,availability_status:String(values.get('availability_status')||'').trim()||'Unverified',last_verified_at:values.get('last_verified_at')||null,discovered_at:values.get('discovered_at'),deadline:values.get('deadline')||null,frequency:String(values.get('frequency')||'').trim(),follow_up_at:values.get('follow_up_at')||null,notes:String(values.get('notes')||'').trim(),source:'Owner dashboard',status:'new',verification_status:'unverified',access_requirement:'unknown'};requireOk(await supabase.from('business_leads').insert(row));$('[data-lead-dialog]').close();await loadBusinessLeads();});});
+
 const laDateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:JOB_TIME_ZONE,year:'numeric',month:'2-digit',day:'2-digit'});
 const laTimeFormatter=new Intl.DateTimeFormat('en-US',{timeZone:JOB_TIME_ZONE,hour:'numeric',minute:'2-digit'});
 const laFullFormatter=new Intl.DateTimeFormat('en-US',{timeZone:JOB_TIME_ZONE,weekday:'short',month:'short',day:'numeric',year:'numeric'});
@@ -827,12 +1013,17 @@ async function initialize() {
   if (sessionResult.error || !session?.user) { authStatus.innerHTML = 'Your owner session is not active in this browser. <a href="../auth/?mode=signin">Sign in to continue</a>.'; return; }
   window.sessionStorage.removeItem(OWNER_SESSION_HANDOFF_KEY);
   const role = requireOk(await supabase.from('user_roles').select('role').eq('user_id', session.user.id).single());
-  if (role?.role !== 'owner') { authStatus.textContent = 'This account is not authorized as an owner. Owner access is never granted from an email address alone.'; return; }
+  currentUserRole=role?.role||null;
+  const leadAccessResult=await supabase.rpc('has_business_lead_access');
+  if (role?.role !== 'owner' && (role?.role!=='employee'||leadAccessResult.error||leadAccessResult.data!==true)) { authStatus.textContent = 'This account is not authorized for the owner dashboard or private business leads.'; return; }
+  leadOnlyStaff=role?.role==='employee';
   currentUserId = session.user.id;
   denied.hidden = true; dashboard.hidden = false;
   applyOwnerRoute();
-  await ensureOwnerSectionLoaded(location.hash.startsWith('#operations:') ? 'operations' : 'overview');
+  const initialSection=location.hash==='#leads'?'leads':location.hash.startsWith('#operations:')?'operations':'overview';
+  await ensureOwnerSectionLoaded(initialSection);
   setStatus('All owner controls loaded');
 }
 
 initialize().catch(error => setStatus(error.message || 'Dashboard failed to load', true));
+  if(leadOnlyStaff){$('#ownerDashboard').classList.add('lead-staff-mode');$('.owner-heading h1').textContent='Ogreena Business Leads';$('.owner-heading .tag').textContent='Authorized office staff';document.querySelectorAll('[data-owner-tab]').forEach(button=>{button.hidden=button.dataset.ownerTab!=='leads';});$('[data-owner-messenger]').hidden=true;document.querySelectorAll('.owner-panel').forEach(panel=>{if(panel.id!=='owner-leads')panel.hidden=true;});document.querySelector('[data-lead-category="incoming"]').hidden=true;leadCategory='opportunities';syncLeadCategoryUi();}
