@@ -16,6 +16,7 @@
     { slug:'pressure-washing', name:'Pressure Washing', icon:'≈', summary:'Exterior hard-surface cleaning' },
     { slug:'water-restoration', name:'Water Restoration', icon:'≋', summary:'Water extraction, drying and damage cleanup' },
     { slug:'landscaping', name:'Landscaping', icon:'♧', summary:'Lawn care, yard cleanup and grounds maintenance' },
+    { slug:'hvac-contractor-connections', name:'HVAC Contractor Connections', icon:'♨', summary:'Share interest in heat pumps, mini-splits or HVAC work; any independent contractor connection depends on confirmed availability.' },
     { slug:'hauling', name:'Hauling & Junk Removal', icon:'▰', summary:'Junk removal, furniture removal and property cleanouts' }
   ];
   const defaults = services.map(service => service.slug);

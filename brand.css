@@ -59,6 +59,8 @@ body{background:linear-gradient(180deg,#eef5ef 0,#f7f7f1 420px,#f3f6f3 100%)}
 
 #featuredServices{transition:opacity .18s ease}
 
+.hvac-service-card{display:flex;flex-direction:column;align-items:stretch;gap:0;padding:0;overflow:hidden;background:linear-gradient(135deg,#f5fbf5,#fffdf6)}.hvac-service-card:hover{border-color:var(--gold);box-shadow:0 10px 26px rgba(7,63,42,.1);transform:translateY(-2px)}.hvac-service-photo-link{position:relative;display:block;height:122px;overflow:hidden}.hvac-service-photo{display:block;width:100%;height:100%;object-fit:cover}.hvac-image-label{position:absolute;left:8px;bottom:8px;border-radius:999px;padding:3px 7px;background:rgba(13,48,33,.8);color:#fff;font-size:9px;font-weight:700}.hvac-service-content{display:grid;gap:7px;padding:12px}.hvac-service-main{display:block}.hvac-service-main h3{margin:0 0 3px;font-size:14px}.hvac-service-main p,.hvac-service-disclosure{margin:0;color:var(--muted);font-size:11px;line-height:1.45}.hvac-service-disclosure{color:#43594c}.hvac-service-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hvac-service-actions .small-btn{min-height:44px;display:grid;place-items:center;padding:8px 10px}
+
 .menu-toggle{display:grid;gap:3px;width:34px;height:34px;padding:8px;border:1px solid rgba(255,255,255,.35);border-radius:9px;background:rgba(255,255,255,.08)}
 .menu-toggle span{display:block;height:2px;border-radius:2px;background:#fff}
 .site-menu{position:fixed;top:0;left:0;z-index:110;width:min(390px,92vw);height:100dvh;padding:18px;background:#fff;box-shadow:16px 0 45px rgba(5,47,32,.24);overflow-y:auto;transform:translateX(-105%);visibility:hidden;transition:transform .2s ease,visibility .2s ease}
@@ -70,3 +72,4 @@ body{background:linear-gradient(180deg,#eef5ef 0,#f7f7f1 420px,#f3f6f3 100%)}
 .site-menu>p{color:var(--muted);font-size:11px}
 .menu-backdrop{position:fixed;inset:0;z-index:109;border:0;background:rgba(5,47,32,.48);opacity:0;visibility:hidden;transition:opacity .2s ease,visibility .2s ease}
 .menu-backdrop.open{opacity:1;visibility:visible}
+.hvac-service-actions .small-btn{min-height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.hvac-service-actions .small-btn small{font-size:9px;line-height:1.2}
