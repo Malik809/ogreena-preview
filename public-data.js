@@ -48,8 +48,10 @@ function applyServices(services) {
   const slug = location.pathname.match(/\/services\/([^/]+)/)?.[1];
   const current = services.find(service => service.id === slug);
   if (current) {
-    const heading = document.querySelector('h1'); if (heading) heading.textContent = current.name;
-    const summary = document.querySelector('.identity p'); if (summary && current.summary) summary.textContent = current.summary;
+    if (slug !== 'hvac-contractor-connections') {
+      const heading = document.querySelector('h1'); if (heading) heading.textContent = current.name;
+      const summary = document.querySelector('.identity p'); if (summary && current.summary) summary.textContent = current.summary;
+    }
     const description = document.querySelector('[data-managed-service-description]'); if (description && current.description) description.textContent = current.description;
   }
 }

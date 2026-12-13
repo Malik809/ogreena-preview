@@ -106,6 +106,13 @@ const serviceData = {
     handles: ['Lawn care and routine grounds upkeep', 'Yard cleanup and green-waste preparation', 'Landscape bed and outdoor-area maintenance', 'Seasonal property cleanup', 'Grounds maintenance for residential and commercial properties'],
     jobs: ['Homes and rental properties', 'Apartment and multi-unit grounds', 'Commercial property exteriors', 'One-time cleanup and recurring maintenance']
   },
+  'hvac-contractor-connections': {
+    name: 'HVAC — Heating & Air Conditioning', icon: '♨', cover: 'hvac-contractor-connections', coverAlt: 'Illustrative residential heat pump and mini-split equipment', availability: 'Residential inquiries; contractor availability must be confirmed', requestLabel: 'Message Ogreena',
+    description: 'Need help with your heating or air conditioning? Contact Ogreena about your project. Work is performed by independent licensed HVAC contractors, subject to availability.',
+    handles: ['Air conditioning repair', 'Heating system repair', 'HVAC installation', 'Heat pumps', 'Mini-split systems', 'HVAC maintenance'],
+    jobs: ['Residential heating and cooling inquiries', 'Repair and maintenance inquiries', 'Heat pump and mini-split inquiries', 'Installation and replacement inquiries'],
+    notice: 'HVAC work is performed by independent licensed contractors, subject to availability. Customers contract with and pay the contractor directly. Ogreena does not perform HVAC work.'
+  },
   'hauling': {
     name: 'Hauling & Junk Removal', icon: '▰', availability: 'Residential and commercial', requestLabel: 'Request Estimate',
     description: 'Professional hauling, junk removal, furniture removal, and property cleanout services throughout the Bay Area.',
@@ -124,7 +131,7 @@ if (item) {
   const cover = document.querySelector('.service-profile .cover');
   cover.style.backgroundImage = `url('${siteRoot}assets/service-covers/${item.cover || document.body.dataset.service}.jpg')`;
   cover.setAttribute('role', 'img');
-  cover.setAttribute('aria-label', `${item.name} demonstration cover image`);
+  cover.setAttribute('aria-label', item.coverAlt || `${item.name} demonstration cover image`);
   document.querySelector('#serviceTitle').textContent = item.name;
   document.querySelector('#serviceDesc').textContent = item.description;
   window.OgreenaServiceIcons.renderInto(document.querySelector('#serviceIcon'), { slug:document.body.dataset.service, name:item.name, icon:item.icon });
