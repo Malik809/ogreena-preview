@@ -1,9 +1,6 @@
 const serviceOrder = window.OgreenaServiceOrder;
 let servicesExpanded = false;
-function serviceCard(service) {
-  if (service.slug === 'hvac-contractor-connections') return `<article class="service-card hvac-service-card" data-service-slug="${service.slug}"><a class="hvac-service-photo-link" href="services/${service.slug}/" aria-label="View HVAC Contractor Connections"><img class="hvac-service-photo" src="assets/service-covers/hvac-contractor-connections.jpg" alt="Illustrative residential heat pump and mini-split equipment" width="1600" height="900" loading="lazy"><span class="hvac-image-label">Illustrative service image</span></a><div class="hvac-service-content"><a class="hvac-service-main" href="services/${service.slug}/"><h3>${service.name}</h3><p>${service.summary}</p></a><p class="hvac-service-disclosure">Ogreena does not perform HVAC work. Any independent contractor connection is subject to confirmation.</p><div class="hvac-service-actions"><a class="small-btn primary" href="tel:+15104729327" aria-label="Call Ogreena at (510) 472-9327"><span>Call</span><small>(510) 472-9327</small></a><a class="small-btn" href="messages/?service=hvac-contractor-connections">Message</a></div></div></article>`;
-  return `<a class="service-card" data-service-slug="${service.slug}" href="services/${service.slug}/">${window.OgreenaServiceIcons.markup(service)}<span><h3>${service.name}</h3><p>${service.summary}</p></span><span class="chev">›</span></a>`;
-}
+function serviceCard(service) { return `<a class="service-card" data-service-slug="${service.slug}" href="services/${service.slug}/">${window.OgreenaServiceIcons.markup(service)}<span><h3>${service.name}</h3><p>${service.summary}</p></span><span class="chev">›</span></a>`; }
 function isHaulingCard(card) {
   return card?.dataset.serviceSlug === 'hauling' || /\bhauling\b/i.test(card?.querySelector('h3')?.textContent || '');
 }
