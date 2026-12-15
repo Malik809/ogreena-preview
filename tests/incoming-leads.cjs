@@ -6,10 +6,11 @@ const js = fs.readFileSync('owner/owner.js', 'utf8');
 const css = fs.readFileSync('owner/owner.css', 'utf8');
 const migration = fs.readFileSync('supabase/migrations/20261205004930_incoming_customer_calls_separation.sql', 'utf8');
 
-assert(html.includes('Incoming Customer Leads') && html.includes('Business Opportunities'), 'dashboard exposes two distinct lead categories');
+assert(html.includes('Incoming Customer Leads') && html.includes('Residential Leads') && html.includes('Commercial Leads'), 'dashboard separates incoming, residential, and commercial leads');
+for (const category of ['incoming','residential','commercial']) assert(html.includes(`data-lead-category="${category}"`), `${category} category tab is available`);
 assert(html.includes('id="incomingCustomerLeads"') && html.includes('id="businessOpportunityPanel"'), 'categories have separate panels');
 assert(html.includes('data-log-incoming-call') && html.includes('data-incoming-call-form'), 'owner can log incoming phone calls');
-assert(html.includes('No prospect is contacted automatically'), 'business opportunities are not contacted automatically');
+assert(html.includes('No prospect is contacted automatically'), 'external opportunities are not contacted automatically');
 
 assert(js.includes("if(currentUserRole!=='owner')throw new Error('Incoming customer inquiries are restricted to authorized owners.')"), 'incoming inquiries are owner-only in the UI');
 assert(js.includes("row.sender_id===conversation.customer_id"), 'only customer-authored Messenger/email messages count as incoming');
