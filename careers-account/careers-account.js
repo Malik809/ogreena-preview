@@ -1,5 +1,6 @@
 const client=window.supabase.createClient('https://mhhjzifeaofgskimvuom.supabase.co','sb_publishable_13onHaeoGy3uEVnezcGZCQ_RtSzNOlM',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storage:localStorage,storageKey:'ogreena-auth-session'}});
 const query=new URLSearchParams(location.search), pathType=query.get('type')==='applicant'?'applicant':'employee';
+if(pathType==='applicant')location.replace('https://docs.google.com/forms/d/e/1FAIpQLScJLbDNYQuz4-K2R4q58z5OvoNOZ3VEN728ANtTFgtwijQPHQ/viewform');
 const embedded=query.get('embed')==='1';
 if(embedded)document.body.classList.add('career-embedded');
 function reportFrameHeight(){if(!embedded||window.parent===window)return;const height=Math.ceil(Math.max(document.documentElement.scrollHeight,document.body.scrollHeight));window.parent.postMessage({type:'ogreena-careers-frame-height',height},location.origin);}
