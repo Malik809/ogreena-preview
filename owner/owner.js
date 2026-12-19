@@ -65,6 +65,24 @@ function validationRequestIds(directory,fallbackRows=[]){
   (Array.isArray(directory?.requests)?directory.requests:[]).filter(row=>row?.id).forEach(row=>rows.set(row.id,row));
   return new Set([...rows.values()].filter(isValidationRequest).map(row=>row.id));
 }
+function isValidationPhoneCall(row){
+  if(row?.is_validation_test===true||row?.is_test===true)return true;
+  return [row?.contact_name,row?.phone,row?.email,row?.service,row?.location,row?.notes]
+    .some(value=>ownerTestValuePattern.test(String(value||''))||String(value||'').toLowerCase().endsWith('.invalid'));
+}
+function isServiceRequestLead(row,validationIds){
+  const slug=String(row?.service_slug||'').trim().toLowerCase();
+  return Boolean(row?.id&&slug&&!/^(general|general-inquiry|inquiry|contact|message|notification-test)$/.test(slug)&&!validationIds.has(row.id));
+}
+function dedupeIncomingLeadRows(rows){
+  const seen=new Set();
+  return rows.filter(row=>{
+    const contact=String(row.phone||row.email||row.name||'').trim().toLowerCase();
+    const key=[contact,String(row.service||'').trim().toLowerCase(),String(row.location||'').trim().toLowerCase(),String(row.createdAt||'')].join('|');
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  });
+}
 
 async function ensureOwnerSectionLoaded(section) {
   if (loadedOwnerSections.has(section)) return;
@@ -133,44 +151,45 @@ function selectLeadCategory(category){
 document.querySelectorAll('[data-lead-category]').forEach(button=>button.addEventListener('click',()=>selectLeadCategory(button.dataset.leadCategory)));
 function incomingLeadCard(row){
   const contactLinks=[row.phone?`<a class="small-btn" href="tel:${escapeHtml(row.phone.replace(/[^+\d]/g,''))}">Call ${escapeHtml(row.phone)}</a>`:'',row.email?`<a class="small-btn" href="mailto:${escapeHtml(row.email)}">Email ${escapeHtml(row.email)}</a>`:''].filter(Boolean).join('');
-  const conversationLink=row.conversationId?`<a class="small-btn primary" href="?conversation=${encodeURIComponent(row.conversationId)}#operations:messages">Open Conversation</a>`:'';
   const requestLink=row.requestId?`<button class="small-btn" type="button" data-incoming-request="${escapeHtml(row.requestId)}">View Service Requests</button>`:'';
-  return `<article class="card business-lead-card incoming-customer-card"><div class="lead-card-head"><div><span class="status-pill paid">Incoming · ${escapeHtml(row.sourceLabel)}</span><h3>${escapeHtml(row.name||'Name not provided')}</h3><p><b>${escapeHtml(row.service||'Service inquiry')}</b>${row.location?` · ${escapeHtml(row.location)}`:''}</p></div><time datetime="${escapeHtml(row.createdAt)}">${escapeHtml(new Date(row.createdAt).toLocaleString())}</time></div>${row.message?`<p class="incoming-message-preview">${escapeHtml(row.message)}</p>`:''}<dl class="lead-details"><div><dt>Received</dt><dd>${escapeHtml(new Date(row.createdAt).toLocaleString())}</dd></div><div><dt>Service</dt><dd>${escapeHtml(row.service||'Not specified')}</dd></div><div><dt>Contact</dt><dd>${escapeHtml(row.phone||row.email||'No contact detail saved')}</dd></div><div><dt>Status</dt><dd>${escapeHtml(row.status||'New')}</dd></div></dl><div class="editor-actions lead-contact-actions">${contactLinks||'<span class="muted">No phone or email was provided.</span>'}${conversationLink}${requestLink}</div></article>`;
+  const options=row.statusOptions.map(([value,label])=>`<option value="${escapeHtml(value)}" ${row.status===value?'selected':''}>${escapeHtml(label)}</option>`).join('');
+  return `<article class="card business-lead-card incoming-customer-card"><div class="lead-card-head"><div><span class="status-pill paid">Incoming · ${escapeHtml(row.sourceLabel)}</span><h3>${escapeHtml(row.name||'Name not provided')}</h3><p><b>${escapeHtml(row.service||'Service not specified')}</b> · ${escapeHtml(row.location||'Location not available')}</p></div><time datetime="${escapeHtml(row.createdAt)}">${escapeHtml(new Date(row.createdAt).toLocaleString())}</time></div><dl class="lead-details"><div><dt>Received</dt><dd>${escapeHtml(new Date(row.createdAt).toLocaleString())}</dd></div><div><dt>Service</dt><dd>${escapeHtml(row.service||'Not available')}</dd></div><div><dt>Location</dt><dd>${escapeHtml(row.location||'Not available')}</dd></div><div><dt>Phone</dt><dd>${escapeHtml(row.phone||'Not available')}</dd></div><div><dt>Email</dt><dd>${escapeHtml(row.email||'Not available')}</dd></div><div><dt>Status</dt><dd>${escapeHtml(row.statusOptions.find(([value])=>value===row.status)?.[1]||row.status||'New')}</dd></div></dl><div class="editor-actions lead-contact-actions">${contactLinks||'<span class="muted">No contact information was provided.</span>'}${requestLink}<label class="incoming-status-control">Update status<select data-incoming-status-table="${escapeHtml(row.table)}" data-id="${escapeHtml(row.recordId)}">${options}</select></label></div></article>`;
 }
 async function loadIncomingCustomerLeads(){
   if(currentUserRole!=='owner')throw new Error('Incoming customer inquiries are restricted to authorized owners.');
   const target=$('#incomingCustomerLeadsList');target.innerHTML='<p class="empty-state">Loading incoming customer inquiries…</p>';
-  const [directoryResult,requestsResult,callsResult,conversationsResult,profilesResult,guestsResult]=await Promise.all([
+  const [directoryResult,requestsResult,callsResult]=await Promise.all([
     loadOwnerDirectory(true).catch(()=>null),
     supabase.from('service_requests').select('id,customer_id,customer_name,customer_email,customer_phone,service_slug,summary,details,service_address,preferred_date,status,created_at').order('created_at',{ascending:false}).limit(1000),
-    supabase.from('incoming_customer_phone_calls').select('*').order('received_at',{ascending:false}).limit(500),
-    supabase.from('service_conversations').select('id,customer_id,service_slug,request_id').order('last_message_at',{ascending:false}).limit(1000),
-    supabase.from('profiles').select('id,display_name,phone'),
-    supabase.from('messenger_guest_identities').select('user_id,verified_email,display_name')
+    supabase.from('incoming_customer_phone_calls').select('*').order('received_at',{ascending:false}).limit(500)
   ]);
-  const directory=directoryResult&&typeof directoryResult==='object'?directoryResult:{},allRequests=requireOk(requestsResult)||[],calls=requireOk(callsResult)||[],conversations=requireOk(conversationsResult)||[],profiles=requireOk(profilesResult)||[],guests=requireOk(guestsResult)||[];
+  const directory=directoryResult&&typeof directoryResult==='object'?directoryResult:{},allRequests=requireOk(requestsResult)||[],calls=requireOk(callsResult)||[];
   const validation=validationRequestIds(directory,allRequests);
-  const profileMap=Object.fromEntries(profiles.map(row=>[row.id,row])),guestMap=Object.fromEntries(guests.map(row=>[row.user_id,row]));
-  const conversationMap=Object.fromEntries(conversations.map(row=>[row.id,row]));
   const customerMap=Object.fromEntries((Array.isArray(directory.customers)?directory.customers:[]).map(row=>[row.id,row]));
-  const requests=allRequests.filter(row=>!validation.has(row.id)).map(row=>({id:`request:${row.id}`,requestId:row.id,name:row.customer_name||customerMap[row.customer_id]?.name||'Name not provided',phone:row.customer_phone||customerMap[row.customer_id]?.phone||'',email:row.customer_email||customerMap[row.customer_id]?.email||'',service:(row.service_slug||'').replaceAll('-',' '),location:row.service_address||'',message:row.details||row.summary||'',status:row.status||'submitted',sourceLabel:'Service request',createdAt:row.created_at}));
-  const messageResult=requireOk(await supabase.from('messages').select('id,conversation_id,sender_id,body,message_type,created_at').not('conversation_id','is',null).in('message_type',['text','email']).order('created_at',{ascending:false}).limit(1000))||[];
-  const messages=messageResult.filter(row=>{const conversation=conversationMap[row.conversation_id];return conversation&&row.sender_id===conversation.customer_id;}).map(row=>{const conversation=conversationMap[row.conversation_id],customer=customerMap[conversation.customer_id],profile=profileMap[conversation.customer_id],guest=guestMap[conversation.customer_id];return{id:`message:${row.id}`,conversationId:conversation.id,requestId:conversation.request_id,name:customer?.name||guest?.display_name||customerDisplayName(profile?.display_name),phone:customer?.phone||profile?.phone||'',email:customer?.email||guest?.verified_email||'',service:conversation.service_slug.replaceAll('-',' '),location:'',message:row.body,status:'New customer message',sourceLabel:row.message_type==='email'?'Internal email':'Messenger',createdAt:row.created_at};});
-  const phoneCalls=calls.map(row=>({id:`call:${row.id}`,name:row.contact_name,phone:row.phone||'',email:row.email||'',service:row.service,location:row.location||'',message:row.notes||'',status:row.status.replaceAll('_',' '),sourceLabel:'Phone call',createdAt:row.received_at}));
-  const rows=[...requests,...messages,...phoneCalls].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
-  $('#incomingLeadCount').textContent=String(rows.length);$('#incomingLeadMetrics').innerHTML=[['Total incoming',rows.length],['Service requests',requests.length],['Messenger/email',messages.length],['Phone calls',phoneCalls.length]].map(([label,value])=>`<article class="card lead-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`).join('');
-  target.innerHTML=rows.map(incomingLeadCard).join('')||'<p class="empty-state">No incoming customer inquiries have been recorded.</p>';
+  const testCustomerIds=new Set((Array.isArray(directory.customers)?directory.customers:[]).filter(row=>row.isTestAccount===true||row.is_test_account===true).map(row=>row.id));
+  const requestStatuses=[['submitted','New'],['reviewing','Contacted'],['estimate_ready','Estimate sent'],['scheduled','Walkthrough scheduled'],['in_progress','Job in progress'],['completed','Completed'],['cancelled','Cancelled']];
+  const callStatuses=[['new','New'],['contacted','Contacted'],['awaiting_response','Awaiting response'],['walkthrough_scheduled','Walkthrough scheduled'],['estimate_sent','Estimate sent'],['job_won','Job won'],['job_lost','Job lost'],['payment_received','Payment received']];
+  const requests=allRequests.filter(row=>isServiceRequestLead(row,validation)&&!testCustomerIds.has(row.customer_id)).map(row=>({id:`request:${row.id}`,recordId:row.id,table:'service_requests',statusOptions:requestStatuses,requestId:row.id,name:row.customer_name||customerMap[row.customer_id]?.name||'Name not provided',phone:row.customer_phone||customerMap[row.customer_id]?.phone||'',email:row.customer_email||customerMap[row.customer_id]?.email||'',service:(row.service_slug||'').replaceAll('-',' '),location:row.service_address||'',status:row.status||'submitted',sourceLabel:'Service request',createdAt:row.created_at}));
+  const phoneCalls=calls.filter(row=>!isValidationPhoneCall(row)).map(row=>({id:`call:${row.id}`,recordId:row.id,table:'incoming_customer_phone_calls',statusOptions:callStatuses,name:row.contact_name||'Name not provided',phone:row.phone||'',email:row.email||'',service:row.service||'',location:row.location||'',status:row.status||'new',sourceLabel:'Phone call',createdAt:row.received_at}));
+  const rows=dedupeIncomingLeadRows([...requests,...phoneCalls]).sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+  const newCount=rows.filter(row=>row.status==='new'||row.status==='submitted').length;
+  $('#incomingLeadCount').textContent=String(newCount);$('#incomingLeadMetrics').innerHTML=[['New leads',newCount],['Service requests',requests.length],['Phone inquiries',phoneCalls.length]].map(([label,value])=>`<article class="card lead-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></article>`).join('');
+  target.innerHTML=rows.map(incomingLeadCard).join('')||'<p class="empty-state">0 new service leads. New customer requests and logged service calls will appear here.</p>';
   target.querySelectorAll('[data-incoming-request]').forEach(button=>button.addEventListener('click',()=>{location.hash='#operations:requests';openOperationView('requests');}));
+  target.querySelectorAll('[data-incoming-status-table]').forEach(select=>select.addEventListener('change',()=>run('Updating incoming lead status',async()=>{requireOk(await supabase.from(select.dataset.incomingStatusTable).update({status:select.value}).eq('id',select.dataset.id));await loadIncomingCustomerLeads();})));
 }
 
 document.querySelector('#signOut').addEventListener('click', async () => { await supabase.auth.signOut(); location.href = '../auth/?mode=signin'; });
 document.querySelectorAll('[data-owner-tab]').forEach(button => button.addEventListener('click', () => {
+  const returningFromMessenger=button.dataset.ownerTab==='operations'&&operationView==='messages';
+  if(returningFromMessenger){operationView='requests';requestDirectoryFilter='all';document.querySelectorAll('[data-operation]').forEach(item=>item.classList.toggle('active',item.dataset.operation==='requests'));}
   document.querySelectorAll('[data-owner-tab]').forEach(item => item.classList.toggle('active', item === button));
   $('[data-owner-messenger]').classList.remove('active');
   document.querySelectorAll('.owner-panel').forEach(panel => panel.classList.toggle('active', panel.id === `owner-${button.dataset.ownerTab}`));
   if (location.hash.startsWith('#operations:')) history.replaceState(null, '', `${location.pathname}${location.search}`);
   if(button.dataset.ownerTab==='leads'&&location.hash!=='#leads')history.replaceState(null,'',`${location.pathname}${location.search}#leads`);
-  ensureOwnerSectionLoaded(button.dataset.ownerTab).catch(error=>setStatus(error.message||'Dashboard section failed to load',true));
+  if(returningFromMessenger&&loadedOwnerSections.has('operations'))loadOperations().catch(error=>setStatus(error.message||'Business operations failed to load',true));
+  else ensureOwnerSectionLoaded(button.dataset.ownerTab).catch(error=>setStatus(error.message||'Dashboard section failed to load',true));
 }));
 document.querySelectorAll('[data-operation]').forEach(button => button.addEventListener('click', () => {
   operationView = button.dataset.operation;

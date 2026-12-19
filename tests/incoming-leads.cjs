@@ -13,9 +13,16 @@ assert(html.includes('data-log-incoming-call') && html.includes('data-incoming-c
 assert(html.includes('No prospect is contacted automatically'), 'external opportunities are not contacted automatically');
 
 assert(js.includes("if(currentUserRole!=='owner')throw new Error('Incoming customer inquiries are restricted to authorized owners.')"), 'incoming inquiries are owner-only in the UI');
-assert(js.includes("row.sender_id===conversation.customer_id"), 'only customer-authored Messenger/email messages count as incoming');
 assert(js.includes("!validation.has(row.id)"), 'validation/test service requests are excluded');
-assert(js.includes("row.message_type==='email'?'Internal email':'Messenger'"), 'internal email and Messenger are labeled separately');
+assert(js.includes('function isValidationPhoneCall(row)'), 'test and mock phone inquiries are excluded');
+assert(js.includes('function dedupeIncomingLeadRows(rows)'), 'byte-for-byte duplicate inquiries collapse to one displayed lead');
+assert(js.includes('testCustomerIds.has(row.customer_id)'), 'requests from known test accounts are excluded');
+assert(js.includes('/^(general|general-inquiry|inquiry|contact|message|notification-test)$/'), 'general messages without a requested service are excluded');
+assert(!/supabase\.from\(['"]messages['"]\)/.test(js.slice(js.indexOf('async function loadIncomingCustomerLeads'),js.indexOf("document.querySelector('#signOut')"))), 'Messenger and email messages are not queried for Leads');
+assert(!/service_conversations|messenger_guest_identities/.test(js.slice(js.indexOf('async function loadIncomingCustomerLeads'),js.indexOf("document.querySelector('#signOut')"))), 'existing conversations are not loaded into Leads');
+assert(js.includes("rows.filter(row=>row.status==='new'||row.status==='submitted').length"), 'new-lead badge counts only records still in new/submitted status');
+assert(js.includes('data-incoming-status-table'), 'incoming service leads expose status changes');
+assert(js.includes("update({status:select.value}).eq('id',select.dataset.id)"), 'status changes are saved to the existing inquiry record');
 assert(js.includes("supabase.from('incoming_customer_phone_calls').insert"), 'manual calls use their own table');
 assert(js.includes("const form=$('[data-incoming-call-form]')"), 'call-entry control selects its form correctly');
 assert(js.includes("supabase.from('service_requests').select"), 'incoming service requests are read from existing records');
@@ -27,4 +34,4 @@ assert(migration.includes('revoke all on table public.incoming_customer_phone_ca
 assert(!/grant\s+delete\s+on\s+table\s+public\.incoming_customer_phone_calls/i.test(migration), 'no delete privilege is granted');
 assert(css.includes('.lead-category-tabs') && css.includes('@media(max-width:600px)') && css.includes('min-height:44px'), 'category controls are styled for mobile tap targets');
 
-console.log('PASS: separated lead categories, customer-authored filtering, existing-request read-only behavior, owner-only call logging, RLS policy shape, and mobile category controls');
+console.log('PASS: messenger isolation, test filtering, new-only lead counts, saved inquiry status changes, owner-only call logging, RLS policy shape, and mobile category controls');
