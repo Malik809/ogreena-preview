@@ -218,14 +218,11 @@ function applyOwnerRoute() {
     return;
   }
   if (location.hash === '#operations:messages') { openOwnerMessenger({ updateHash:false, load:false }); return; }
-  if (!location.hash.startsWith('#operations:')) return;
-  const requestedView=location.hash.slice('#operations:'.length);
-  const validViews=new Set(Array.from(document.querySelectorAll('[data-operation]')).map(button=>button.dataset.operation));
-  if(!validViews.has(requestedView))return;
+  if (location.hash !== '#operations:requests') return;
   document.querySelectorAll('[data-owner-tab]').forEach(button=>button.classList.toggle('active',button.dataset.ownerTab==='operations'));
   document.querySelectorAll('.owner-panel').forEach(panel=>panel.classList.toggle('active',panel.id==='owner-operations'));
-  operationView=requestedView;
-  document.querySelectorAll('[data-operation]').forEach(button=>button.classList.toggle('active',button.dataset.operation===requestedView));
+  operationView='requests';
+  document.querySelectorAll('[data-operation]').forEach(button=>button.classList.toggle('active',button.dataset.operation==='requests'));
 }
 
 const JOB_TIME_ZONE='America/Los_Angeles';
