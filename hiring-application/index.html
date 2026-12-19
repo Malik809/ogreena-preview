@@ -43,8 +43,14 @@
           <div class="content-head"><h2>Available positions</h2><span class="tag">Careers</span></div>
           <h3>HVAC Installer Needed — Heat Pump &amp; 3 Mini-Split Installation (Labor Only)</h3>
           <p>Ogreena is accepting applications from qualified professionals for labor-only installation work. Project details, licensing requirements, schedule, site conditions and compensation are confirmed during owner review. No applicant is publicly listed or approved automatically.</p>
-          <a class="small-btn primary" href="../careers-account/?type=applicant&amp;mode=signup&amp;job=hvac-installer">Apply for This Job</a>
+          <a class="small-btn primary" data-application-job="hvac-installer" href="#job-application">Apply for This Job</a>
           <div class="notice">Employee access and hiring decisions are activated only after review by Ogreena’s authorized owner.</div>
+        </article>
+        <article class="card" id="job-application">
+          <div class="content-head"><h2>Job Application</h2><span class="tag">Apply on Ogreena</span></div>
+          <p>Create an applicant account, verify your email, and complete your application here. Your application will be saved for private owner review.</p>
+          <iframe id="applicationFrame" class="application-frame" src="../careers-account/?type=applicant&amp;mode=signup&amp;embed=1" title="Ogreena job application and applicant account" loading="eager"></iframe>
+          <noscript><p>Enable JavaScript to use the secure application form. You can also <a href="../careers-account/?type=applicant&amp;mode=signup">open the applicant account page</a>.</p></noscript>
         </article>
         <article class="card">
           <div class="content-head"><h2>Existing employees</h2><span class="tag">No new application</span></div>
@@ -67,5 +73,30 @@
   </main>
   <footer class="footer">Ogreena · Bay Area cleaning and property services</footer>
   <script src="../navigation.js?v=15"></script>
+  <script>
+    (() => {
+      const frame = document.querySelector('#applicationFrame');
+      const jobLink = document.querySelector('[data-application-job]');
+      if (!frame || !jobLink) return;
+      window.addEventListener('message', event => {
+        if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
+        const message = event.data || {};
+        if (message.type !== 'ogreena-careers-frame-height' || !Number.isFinite(message.height)) return;
+        frame.style.height = `${Math.max(520, Math.min(10000, Math.ceil(message.height)))}px`;
+      });
+      jobLink.addEventListener('click', () => {
+        const target = new URL('../careers-account/', location.href);
+        target.searchParams.set('type', 'applicant');
+        target.searchParams.set('mode', 'signup');
+        target.searchParams.set('embed', '1');
+        target.searchParams.set('job', jobLink.dataset.applicationJob);
+        frame.src = target.toString();
+      });
+    })();
+  </script>
+  <style>
+    .application-frame{display:block;width:100%;height:720px;border:0;border-radius:12px;background:transparent;overflow:hidden}
+    @media(max-width:720px){.application-frame{height:800px}}
+  </style>
 </body>
 </html>

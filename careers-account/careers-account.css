@@ -1,2 +1,9 @@
 .auth-form[hidden],.card[hidden]{display:none!important}
 .career-service-choices{border:1px solid var(--line);border-radius:10px;padding:12px;margin:0}.career-service-choices legend{font-weight:800;padding:0 5px}.career-service-choices p{margin:0 0 8px}.career-service-choices #careerServiceChoices{display:grid;grid-template-columns:1fr 1fr;gap:7px}.career-service-choices label{display:flex;align-items:flex-start;gap:7px;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:12px}.career-service-choices input{width:auto;margin-top:2px}@media(max-width:560px){.career-service-choices #careerServiceChoices{grid-template-columns:1fr}}
+body.career-embedded{background:transparent;overflow-x:hidden}
+body.career-embedded .topbar{display:none}
+body.career-embedded .auth-shell{width:100%;max-width:none;margin:0;padding:0 0 12px;overflow:visible}
+body.career-embedded .auth-card,body.career-embedded .account-panel{width:100%;max-width:none;margin:0;padding:18px;border:1px solid var(--line,#d9ddd8);border-radius:14px;box-shadow:none}
+body.career-embedded .account-grid{grid-template-columns:minmax(0,1fr)}
+body.career-embedded .account-panel{padding:12px}
+@media(max-width:720px){body.career-embedded .auth-card,body.career-embedded .account-panel{padding:14px}}

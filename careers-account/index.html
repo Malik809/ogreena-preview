@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../brand.css">
   <link rel="stylesheet" href="../auth/auth.css">
-  <link rel="stylesheet" href="careers-account.css?v=1">
+  <link rel="stylesheet" href="careers-account.css?v=2">
 </head>
 <body>
   <header class="topbar">
@@ -48,18 +48,35 @@
           <p id="employeeRequestStatus"></p>
         </article>
         <article class="card" id="applicationCard">
-          <h2>Service Provider / Contractor Profile</h2>
+          <h2>Ogreena Job Application</h2>
+          <p class="muted">Your application is private. The registered email on your verified account is used as your contact email. An owner must review the application. Submitting does not create employee access.</p>
           <form id="applicationForm" class="auth-form">
             <label>Full name<input name="full_name" autocomplete="name" required></label>
             <label>Phone<input name="phone" type="tel" autocomplete="tel" required></label>
-            <label>Position or service offering<input name="position" required maxlength="120" placeholder="Example: HVAC installer or independent service professional"></label>
-            <fieldset class="career-service-choices"><legend>Ogreena service categories</legend><p class="muted">Select every published category that matches your professional skills.</p><div id="careerServiceChoices"></div></fieldset>
-            <fieldset class="career-service-choices"><legend>Professional specialties</legend><div><label><input type="checkbox" name="specialties" value="hvac-installation"><span>HVAC / Heat Pump &amp; Mini-Split Installation</span></label></div></fieldset>
+            <label>Verified account email<input id="applicantEmail" name="email_display" type="email" readonly aria-readonly="true" required></label>
+            <label>Position you are applying for<input name="position" required maxlength="120" placeholder="Example: Housekeeping professional"></label>
+            <fieldset class="career-service-choices"><legend>Ogreena service categories</legend><p class="muted">Select every service category relevant to your application.</p><div id="careerServiceChoices"></div></fieldset>
+            <fieldset class="career-service-choices"><legend>Professional specialties</legend><div class="career-check-options"><label><input type="checkbox" name="specialties" value="hvac-installation"><span>HVAC installation</span></label></div></fieldset>
+            <label>Home address<input name="home_address" autocomplete="street-address" maxlength="300" placeholder="Street, city, state and ZIP"></label>
+            <label>Do you have a valid driver license?<select name="driver_license_status"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option><option value="not_applicable">Not applicable to my position</option></select></label>
+            <label>Do you have reliable access to a vehicle for work travel?<select name="vehicle_access"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option><option value="not_applicable">Not applicable to my position</option></select></label>
+            <label>Do you have current auto insurance for that vehicle?<select name="vehicle_insurance"><option value="">Choose an answer</option><option value="yes">Yes</option><option value="no">No</option><option value="not_applicable">Not applicable to my position</option></select></label>
+            <fieldset class="career-service-choices"><legend>Languages you speak</legend><div class="career-check-options"><label><input type="checkbox" name="languages" value="English"><span>English</span></label><label><input type="checkbox" name="languages" value="Spanish"><span>Spanish</span></label><label><input type="checkbox" name="languages" value="Other"><span>Other</span></label></div></fieldset>
+            <fieldset class="career-service-choices"><legend>Days and times you are available</legend>
+              <div class="career-check-options"><label><input type="checkbox" name="availability_choice" value="Monday"><span>Monday</span></label><label><input type="checkbox" name="availability_choice" value="Tuesday"><span>Tuesday</span></label><label><input type="checkbox" name="availability_choice" value="Wednesday"><span>Wednesday</span></label><label><input type="checkbox" name="availability_choice" value="Thursday"><span>Thursday</span></label><label><input type="checkbox" name="availability_choice" value="Friday"><span>Friday</span></label><label><input type="checkbox" name="availability_choice" value="Saturday"><span>Saturday</span></label><label><input type="checkbox" name="availability_choice" value="Sunday"><span>Sunday</span></label></div>
+            </fieldset>
+            <label>Availability details<textarea name="availability_details" maxlength="2000" placeholder="Preferred shifts, hours, or scheduling limits"></textarea></label>
+            <label>Why would you like to work with Ogreena?<textarea name="team_motivation" maxlength="2000"></textarea></label>
+            <label>Can you safely handle an 83-pound carpet-cleaning machine, with assistance if needed?<select name="equipment_lifting"><option value="">Choose an answer</option><option value="yes_independently">Yes, independently</option><option value="yes_with_assistance">Yes, with assistance</option><option value="no">No</option><option value="prefer_not_to_answer">Prefer not to answer</option></select></label>
+            <label>Describe your previous cleaning or related work experience<textarea name="prior_cleaning_experience" maxlength="2000"></textarea></label>
+            <label>When could you start?<input name="available_start_date" type="date"></label>
             <label>Service area<textarea name="service_area" required minlength="2" maxlength="1000" placeholder="Cities, counties, or travel radius"></textarea></label>
-            <label>Availability<textarea name="availability" required maxlength="1000"></textarea></label>
             <label>Relevant experience<textarea name="experience" required minlength="10" maxlength="4000"></textarea></label>
             <label>Applicable license details (optional)<textarea name="license_details" maxlength="2000" placeholder="License type, number, state, and expiration date. Leave blank if not applicable."></textarea></label>
-            <button class="small-btn primary">Submit Application</button>
+            <label>Environmental practices or green cleaning topics you care about<textarea name="environmental_interests" maxlength="2000"></textarea></label>
+            <label>Anything else you would like us to know?<textarea name="additional_information" maxlength="2000"></textarea></label>
+            <p class="muted">Questions about date of birth, citizenship or immigration status, criminal history, and fingerprint clearance are omitted from this pre-employment application. Ogreena can request lawful information at the appropriate stage.</p>
+            <button class="small-btn primary" type="submit">Submit Application</button>
           </form>
           <p id="applicationStatus"></p>
         </article>
@@ -68,6 +85,6 @@
   </main>
   <script src="../service-order.js?v=10"></script>
   <script src="../vendor/supabase-2.57.4.min.js"></script>
-  <script src="careers-account.js?v=3"></script>
+  <script src="careers-account.js?v=4"></script>
 </body>
 </html>
