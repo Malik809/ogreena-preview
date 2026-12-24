@@ -31,6 +31,7 @@ let requestDirectoryFilter = 'real';
 let leadRows = [];
 let currentUserRole = null;
 let leadOnlyStaff = false;
+let accountingOnlyUser = false;
 let leadCategory = 'incoming';
 const requestedOwnerConversation = new URLSearchParams(location.search).get('conversation');
 const requestedOwnerApplication = new URLSearchParams(location.search).get('application') || '';
@@ -96,6 +97,7 @@ async function ensureOwnerSectionLoaded(section) {
     leads:loadBusinessLeads,
     operations:loadOperations,
     payments:loadPayments,
+    accounting:()=>window.OgreenaAccounting.load({supabase,currentUserRole,currentUserId,setStatus}),
   };
   if (!loaders[section]) return;
   await loaders[section](); loadedOwnerSections.add(section);
@@ -141,6 +143,15 @@ function applyLeadOnlyStaffMode(){
   document.querySelector('[data-lead-category="incoming"]').hidden=true;
   leadCategory='residential';
   syncLeadCategoryUi();
+}
+function applyAccountingOnlyMode(){
+  if(!accountingOnlyUser)return;
+  $('#ownerDashboard').classList.add('accounting-only-mode');
+  $('.owner-heading h1').textContent='Ogreena Accounting';
+  $('.owner-heading .tag').textContent='Authorized accountant';
+  document.querySelectorAll('[data-owner-tab]').forEach(button=>{button.hidden=button.dataset.ownerTab!=='accounting';});
+  $('[data-owner-messenger]').hidden=true;
+  document.querySelectorAll('.owner-panel').forEach(panel=>{panel.hidden=panel.id!=='owner-accounting';panel.classList.toggle('active',panel.id==='owner-accounting');});
 }
 function selectLeadCategory(category){
   leadCategory=['residential','commercial'].includes(category)?category:'incoming';
@@ -188,6 +199,7 @@ document.querySelectorAll('[data-owner-tab]').forEach(button => button.addEventL
   document.querySelectorAll('.owner-panel').forEach(panel => panel.classList.toggle('active', panel.id === `owner-${button.dataset.ownerTab}`));
   if (location.hash.startsWith('#operations:')) history.replaceState(null, '', `${location.pathname}${location.search}`);
   if(button.dataset.ownerTab==='leads'&&location.hash!=='#leads')history.replaceState(null,'',`${location.pathname}${location.search}#leads`);
+  if(button.dataset.ownerTab==='accounting'&&location.hash!=='#accounting')history.replaceState(null,'',`${location.pathname}${location.search}#accounting`);
   if(returningFromMessenger&&loadedOwnerSections.has('operations'))loadOperations().catch(error=>setStatus(error.message||'Business operations failed to load',true));
   else ensureOwnerSectionLoaded(button.dataset.ownerTab).catch(error=>setStatus(error.message||'Dashboard section failed to load',true));
 }));
@@ -224,6 +236,11 @@ function openOwnerMessenger({ updateHash = true, load = true } = {}) {
 $('[data-owner-messenger]').addEventListener('click', () => openOwnerMessenger());
 
 function applyOwnerRoute() {
+  if(location.hash==='#accounting'){
+    document.querySelectorAll('[data-owner-tab]').forEach(button=>button.classList.toggle('active',button.dataset.ownerTab==='accounting'));
+    document.querySelectorAll('.owner-panel').forEach(panel=>panel.classList.toggle('active',panel.id==='owner-accounting'));
+    return;
+  }
   if(location.hash==='#leads'){
     document.querySelectorAll('[data-owner-tab]').forEach(button=>button.classList.toggle('active',button.dataset.ownerTab==='leads'));
     document.querySelectorAll('.owner-panel').forEach(panel=>panel.classList.toggle('active',panel.id==='owner-leads'));
@@ -1089,16 +1106,24 @@ async function initialize() {
   }
   if (sessionResult.error || !session?.user) { authStatus.innerHTML = 'Your owner session is not active in this browser. <a href="../auth/?mode=signin">Sign in to continue</a>.'; return; }
   window.sessionStorage.removeItem(OWNER_SESSION_HANDOFF_KEY);
-  const role = requireOk(await supabase.from('user_roles').select('role').eq('user_id', session.user.id).single());
-  currentUserRole=role?.role||null;
-  const leadAccessResult=await supabase.rpc('has_business_lead_access');
-  if (role?.role !== 'owner' && (role?.role!=='employee'||leadAccessResult.error||leadAccessResult.data!==true)) { authStatus.textContent = 'This account is not authorized for the owner dashboard or private business leads.'; return; }
-  leadOnlyStaff=role?.role==='employee';
+  const [roleResult,ownerResult,leadAccessResult,accountingAccessResult]=await Promise.all([
+    supabase.from('user_roles').select('role').eq('user_id',session.user.id).maybeSingle(),
+    supabase.rpc('is_ogreena_owner'),supabase.rpc('has_business_lead_access'),supabase.rpc('has_accounting_access')
+  ]);
+  const role=roleResult.error?null:roleResult.data;
+  currentUserRole=ownerResult.data===true?'owner':role?.role||null;
+  const isOwner=ownerResult.error===null&&ownerResult.data===true;
+  const hasLeadAccess=leadAccessResult.error===null&&leadAccessResult.data===true;
+  const hasAccountingAccess=accountingAccessResult.error===null&&accountingAccessResult.data===true;
+  if (!isOwner && !hasLeadAccess && !hasAccountingAccess) { authStatus.textContent = 'This account is not authorized for the Owner Dashboard, Leads, or Accounting.'; return; }
+  leadOnlyStaff=!isOwner&&role?.role==='employee'&&hasLeadAccess&&!hasAccountingAccess;
+  accountingOnlyUser=!isOwner&&!leadOnlyStaff&&hasAccountingAccess;
   applyLeadOnlyStaffMode();
+  applyAccountingOnlyMode();
   currentUserId = session.user.id;
   denied.hidden = true; dashboard.hidden = false;
-  applyOwnerRoute();
-  const initialSection=leadOnlyStaff?'leads':location.hash==='#leads'?'leads':location.hash.startsWith('#operations:')?'operations':'overview';
+  if(accountingOnlyUser){document.querySelectorAll('[data-owner-tab]').forEach(button=>button.classList.toggle('active',button.dataset.ownerTab==='accounting'));}else applyOwnerRoute();
+  const initialSection=leadOnlyStaff?'leads':accountingOnlyUser?'accounting':location.hash==='#leads'?'leads':location.hash==='#accounting'?'accounting':location.hash.startsWith('#operations:')?'operations':'overview';
   await ensureOwnerSectionLoaded(initialSection);
   setStatus('All owner controls loaded');
 }
